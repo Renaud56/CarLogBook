@@ -453,6 +453,28 @@
     .history-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .history-count { color: var(--text-muted); font-size: 0.8rem; white-space: nowrap; }
     .card-header { margin-bottom: 4px; }
+    .card-header-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .card-header-row .btn-manage-types { flex: 0 0 auto; white-space: nowrap; }
+    .export-options { display: grid; gap: 10px; margin-top: 4px; }
+    .export-option-btn {
+      display: grid;
+      gap: 4px;
+      width: 100%;
+      padding: 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #f8fafc;
+      color: var(--text-main);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .export-option-btn:hover:not(:disabled) { border-color: var(--accent); background: #eff6ff; }
+    .export-option-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .export-option-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .export-option-title { font-size: 0.95rem; font-weight: 700; color: var(--text-main); }
+    .export-option-desc { font-size: 0.8rem; color: var(--text-muted); line-height: 1.35; }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .card-header h2, .card-header h3 { font-size: 1.05rem; }
     .card-header p { margin-top: 2px; color: var(--text-muted); font-size: 0.82rem; }
@@ -1119,9 +1141,12 @@
     <!-- Contenu Onglets -->
     <div id="interventions" class="tab-content active">
       <div class="content-card">
-        <div class="card-header">
-          <h3>Entretiens & factures</h3>
-          <p>Touchez une ligne pour consulter et modifier son détail.</p>
+        <div class="card-header card-header-row">
+          <div>
+            <h3>Entretiens & factures</h3>
+            <p>Touchez une ligne pour consulter et modifier son détail.</p>
+          </div>
+          <button class="btn-manage-types" type="button" onclick="openExportInterventionsModal()">⬇ Exporter</button>
         </div>
         <div class="history-toolbar">
           <label class="history-filter" for="interventionTypeFilter">
@@ -1254,12 +1279,37 @@
       <div class="modal-header"><div><h2 id="backupTitle">Sauvegarde des données</h2><p>Les données restent aussi enregistrées sur cet appareil. Seuls les liens sont stockés, pas les documents.</p></div><button class="modal-close" type="button" aria-label="Fermer" onclick="closeActionModal('backupModal')">&times;</button></div>
       <div class="backup-actions">
         <button class="btn-action" type="button" onclick="exportBackup()">⬇ Exporter en JSON</button>
+        <button class="btn-action" type="button" onclick="closeActionModal('backupModal'); openExportInterventionsModal()">📋 Exporter les interventions</button>
         <button class="btn-action" type="button" onclick="document.getElementById('import-file').click()">⬆ Importer un JSON</button>
         <button class="btn-action" id="sync-btn" type="button" onclick="syncClick()">☁ Se connecter à Google Drive</button>
       </div>
       <input type="file" id="import-file" accept=".json,application/json" hidden onchange="importBackup(event)">
       <p class="backup-status" id="sync-status" role="status" aria-live="polite">Synchronisation Google Drive désactivée</p>
       <div class="modal-actions"><button class="btn-cancel" type="button" onclick="closeActionModal('backupModal')">Fermer</button></div>
+    </div>
+  </dialog>
+
+  <dialog class="action-modal" id="exportInterventionsModal" aria-labelledby="exportInterventionsTitle">
+    <div class="modal-form">
+      <div class="modal-header">
+        <div>
+          <h2 id="exportInterventionsTitle">Exporter les interventions</h2>
+          <p id="exportInterventionsSummary">Choisissez le format d’export pour ce véhicule.</p>
+        </div>
+        <button class="modal-close" type="button" aria-label="Fermer" onclick="closeActionModal('exportInterventionsModal')">&times;</button>
+      </div>
+      <div class="export-options">
+        <button class="export-option-btn" id="exportInterventionsHtmlBtn" type="button" onclick="exportInterventions('html')">
+          <span class="export-option-title">📄 HTML — Pour un acheteur</span>
+          <span class="export-option-desc">Carnet d’entretien mis en page, lisible dans n’importe quel navigateur et imprimable en PDF.</span>
+        </button>
+        <button class="export-option-btn" id="exportInterventionsTxtBtn" type="button" onclick="exportInterventions('txt')">
+          <span class="export-option-title">🤖 Texte (.txt) — Pour une IA</span>
+          <span class="export-option-desc">Fichier texte structuré et léger (kilométrage, interventions, dates, montants, garages et notes), prêt pour analyse.</span>
+        </button>
+      </div>
+      <p class="field-hint" id="exportInterventionsEmpty" hidden>Aucune intervention enregistrée pour ce véhicule.</p>
+      <div class="modal-actions"><button class="btn-cancel" type="button" onclick="closeActionModal('exportInterventionsModal')">Annuler</button></div>
     </div>
   </dialog>
 
@@ -2446,6 +2496,384 @@
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       setSyncStatus('Export JSON téléchargé.');
+    }
+
+    function openExportInterventionsModal() {
+      const data = vehiclesData[currentVehicleId];
+      const count = data.interventions.length;
+      const upcomingCount = upcomingInterventions(data).length;
+      const vehicleName = getVehicleName(currentVehicleId);
+      document.getElementById('exportInterventionsSummary').textContent =
+        `${vehicleName} · ${count} effectuée${count > 1 ? 's' : ''} · ${upcomingCount} à venir`;
+      const isEmpty = count === 0 && upcomingCount === 0;
+      document.getElementById('exportInterventionsHtmlBtn').disabled = isEmpty;
+      document.getElementById('exportInterventionsTxtBtn').disabled = isEmpty;
+      document.getElementById('exportInterventionsEmpty').hidden = !isEmpty;
+      document.getElementById('exportInterventionsModal').showModal();
+    }
+
+    function slugifyFileName(value) {
+      return String(value || 'vehicule')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 50) || 'vehicule';
+    }
+
+    function getVehicleNextInspectionDate(data) {
+      const isInspection = text => /contr[oô]le technique/i.test(text);
+      const lastInspection = data.interventions
+        .filter(item => isInspection(`${interventionTags(item).join(' ')} ${item.name || ''}`) && /^\d{2}\/\d{2}\/\d{4}$/.test(item.date || ''))
+        .sort((first, second) => parseFrenchDate(second.date) - parseFrenchDate(first.date))[0];
+      let inspection = null;
+      if (lastInspection) {
+        const [day, month, year] = lastInspection.date.split('/');
+        inspection = { date: addMonths(`${year}-${month}-${day}`, 24) };
+      } else {
+        inspection = [...data.deadlines, ...data.plannedInterventions].find(deadline =>
+          isInspection(`${deadline.name || ''} ${deadline.type || ''}`)
+        );
+      }
+      const date = inspection ? deadlineDateValue(inspection) : '';
+      return date ? formatDate(date) : '';
+    }
+
+    function collectInterventionsExportData() {
+      const data = vehiclesData[currentVehicleId];
+      const vehicleName = getVehicleName(currentVehicleId);
+      const exportIsoDate = localDateValue();
+      const exportDate = formatDate(exportIsoDate);
+      const toTimestamp = dateStr => (/^\d{2}\/\d{2}\/\d{4}$/.test(dateStr || '') ? parseFrenchDate(dateStr).getTime() : 0);
+      const toNumber = value => Number(String(value || '').replace(/\s/g, '').replace(/[^\d,.-]/g, '').replace(',', '.')) || 0;
+
+      const sorted = data.interventions.slice().sort((first, second) => {
+        const diff = toTimestamp(second.date) - toTimestamp(first.date);
+        return diff || (toNumber(second.km) - toNumber(first.km));
+      });
+
+      const items = sorted.map(intervention => {
+        const tags = interventionTags(intervention);
+        const rawName = (intervention.name || '').trim();
+        const notes = rawName && !tags.includes(rawName) && rawName !== tags.join(' · ') ? rawName : '';
+        const invoiceUrls = Array.isArray(intervention.invoiceUrls) && intervention.invoiceUrls.length
+          ? intervention.invoiceUrls
+          : (intervention.docUrl ? [intervention.docUrl] : []);
+        const links = [];
+        invoiceUrls.forEach((url, index) => {
+          const safeUrl = normalizeDocumentUrl(url);
+          if (safeUrl) {
+            links.push({
+              label: invoiceUrls.length > 1 ? `Facture ${index + 1}` : 'Facture',
+              url: safeUrl
+            });
+          }
+        });
+        data.documents
+          .filter(doc => doc.interventionId === intervention.id)
+          .forEach(doc => {
+            const safeUrl = normalizeDocumentUrl(doc.url);
+            if (safeUrl) links.push({ label: doc.name || 'Document', url: safeUrl });
+          });
+
+        return {
+          date: intervention.date || '—',
+          km: (intervention.km || '').trim(),
+          tags,
+          title: tags.length ? tags.join(', ') : (rawName || 'Intervention'),
+          notes,
+          price: (intervention.price || '').trim(),
+          priceAmount: intervention.price ? parseEuroAmount(intervention.price) : null,
+          garage: (intervention.garage || '').trim(),
+          invoiceNumber: (intervention.invoiceNumber || '').trim(),
+          links
+        };
+      });
+
+      const datedItems = items.filter(item => /^\d{2}\/\d{2}\/\d{4}$/.test(item.date));
+      const oldestDate = datedItems.length ? datedItems[datedItems.length - 1].date : '';
+      const newestDate = datedItems.length ? datedItems[0].date : '';
+      const period = oldestDate && newestDate
+        ? (oldestDate === newestDate ? oldestDate : `du ${oldestDate} au ${newestDate}`)
+        : '—';
+      const pricedItems = items.filter(item => item.priceAmount !== null);
+      const totalAmount = pricedItems.reduce((sum, item) => sum + item.priceAmount, 0);
+
+      const upcoming = upcomingInterventions(data).map(deadline => {
+        const status = dashboardDeadlineStatus(deadline, data, exportIsoDate);
+        const date = deadlineDateValue(deadline);
+        const kilometer = deadline.value && /km/i.test(deadline.value) ? deadline.value : '';
+        const target = [date ? formatDate(date) : '', kilometer].filter(Boolean).join(' · ') ||
+          deadline.value || 'À renseigner';
+        return {
+          name: deadline.name || deadline.type || 'Échéance',
+          type: deadline.type || '',
+          target,
+          statusLabel: status.label,
+          statusClass: status.className,
+          comment: (deadline.comment || '').trim(),
+          automatic: Boolean(deadline.automatic || deadline.maintenanceItemId),
+          sortDate: status.sortDate
+        };
+      }).sort((first, second) => first.sortDate.localeCompare(second.sortDate));
+
+      return {
+        vehicleName,
+        currentKm: (data.km || '').trim() || 'Non renseigné',
+        kmYear: data.kmYear && data.kmYear !== '—' ? data.kmYear : '',
+        nextInspectionDate: getVehicleNextInspectionDate(data),
+        exportIsoDate,
+        exportDate,
+        count: items.length,
+        upcomingCount: upcoming.length,
+        period,
+        totalFormatted: pricedItems.length ? formatEuro(totalAmount) : 'Non renseigné',
+        hasMissingPrices: pricedItems.length > 0 && pricedItems.length < items.length,
+        items,
+        upcoming
+      };
+    }
+
+    function buildInterventionsTextExport(exportData) {
+      const lines = [
+        'CARNET D’ENTRETIEN — HISTORIQUE ET INTERVENTIONS À VENIR',
+        '========================================================',
+        `Véhicule : ${exportData.vehicleName}`,
+        `Kilométrage actuel : ${exportData.currentKm}`
+      ];
+      if (exportData.kmYear) lines.push(`Kilométrage annuel moyen : ${exportData.kmYear}`);
+      if (exportData.nextInspectionDate) lines.push(`Prochain contrôle technique : ${exportData.nextInspectionDate}`);
+      lines.push(`Interventions effectuées : ${exportData.count}`);
+      lines.push(`Interventions à venir : ${exportData.upcomingCount}`);
+      if (exportData.period !== '—') lines.push(`Période couverte : ${exportData.period}`);
+      lines.push(
+        `Coût total des interventions : ${exportData.totalFormatted}${exportData.hasMissingPrices ? ' (partiel, certains montants non renseignés)' : ''}`,
+        `Date d’export : ${exportData.exportDate}`,
+        '',
+        'INTERVENTIONS EFFECTUÉES (de la plus récente à la plus ancienne)',
+        '----------------------------------------------------------------'
+      );
+
+      if (!exportData.items.length) {
+        lines.push('Aucune intervention effectuée enregistrée.', '');
+      } else {
+        exportData.items.forEach((item, index) => {
+          const kmText = item.km || 'Non renseigné';
+          const priceText = item.price || 'Non renseigné';
+          lines.push(`${index + 1}. Date : ${item.date} | Kilométrage : ${kmText} | Montant : ${priceText}`);
+          lines.push(`   Interventions : ${item.title}`);
+          if (item.notes) lines.push(`   Notes : ${item.notes}`);
+          if (item.garage) lines.push(`   Garage : ${item.garage}`);
+          if (item.invoiceNumber) lines.push(`   Facture : n° ${item.invoiceNumber}`);
+          lines.push('');
+        });
+      }
+
+      lines.push(
+        'INTERVENTIONS À VENIR / ÉCHÉANCES',
+        '---------------------------------'
+      );
+      if (!exportData.upcoming.length) {
+        lines.push('Aucune intervention à venir enregistrée.', '');
+      } else {
+        exportData.upcoming.forEach((item, index) => {
+          const autoNote = item.automatic ? ' (calculée automatiquement)' : '';
+          lines.push(`${index + 1}. ${item.name} | Échéance : ${item.target} | Statut : ${item.statusLabel}${autoNote}`);
+          if (item.comment) lines.push(`   Notes : ${item.comment}`);
+        });
+        lines.push('');
+      }
+
+      return lines.join('\n');
+    }
+
+    function buildInterventionsHtmlExport(exportData) {
+      const rows = exportData.items.length
+        ? exportData.items.map(item => {
+          const tagsMarkup = item.tags.length
+            ? `<div class="tags">${item.tags.map(tag => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</div>`
+            : `<div class="item-title">${escapeHtml(item.title)}</div>`;
+          const metaParts = [];
+          if (item.notes) metaParts.push(`<div class="notes">${escapeHtml(item.notes)}</div>`);
+          if (item.garage) metaParts.push(`<div class="meta">Garage : ${escapeHtml(item.garage)}</div>`);
+          if (item.invoiceNumber) metaParts.push(`<div class="meta">Facture n° ${escapeHtml(item.invoiceNumber)}</div>`);
+          if (item.links.length) {
+            const linkHtml = item.links
+              .map(link => `<a href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(link.label)}</a>`)
+              .join(' · ');
+            metaParts.push(`<div class="meta links">${linkHtml}</div>`);
+          }
+          return `<tr>
+          <td class="col-date" data-label="Date">${escapeHtml(item.date)}</td>
+          <td class="col-km" data-label="Kilométrage">${escapeHtml(item.km || '—')}</td>
+          <td class="col-details" data-label="Interventions">${tagsMarkup}${metaParts.join('')}</td>
+          <td class="col-price" data-label="Montant">${escapeHtml(item.price || '—')}</td>
+        </tr>`;
+        }).join('\n')
+        : '<tr><td colspan="4" class="empty-cell">Aucune intervention effectuée enregistrée.</td></tr>';
+
+      const upcomingSection = exportData.upcoming.length ? `
+    <section class="section">
+      <h2 class="section-title">Interventions à venir / Prochaines échéances (${exportData.upcomingCount})</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Intervention</th>
+            <th class="col-target">Échéance</th>
+            <th class="col-status">Statut</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${exportData.upcoming.map(item => `<tr>
+            <td class="col-details" data-label="Intervention">
+              <div class="item-title">${escapeHtml(item.name)}${item.automatic ? ' <span class="auto-badge">Auto</span>' : ''}</div>
+              ${item.comment ? `<div class="notes">${escapeHtml(item.comment)}</div>` : ''}
+            </td>
+            <td class="col-target" data-label="Échéance">${escapeHtml(item.target)}</td>
+            <td class="col-status" data-label="Statut"><span class="status-badge ${escapeHtml(item.statusClass)}">${escapeHtml(item.statusLabel)}</span></td>
+          </tr>`).join('\n')}
+        </tbody>
+      </table>
+    </section>` : '';
+
+      const summaryCards = [
+        ['Kilométrage actuel', exportData.currentKm],
+        ['Interventions effectuées', String(exportData.count)],
+        ['Interventions à venir', String(exportData.upcomingCount)],
+        ['Période', exportData.period],
+        ['Total entretiens', `${exportData.totalFormatted}${exportData.hasMissingPrices ? '*' : ''}`]
+      ];
+      if (exportData.nextInspectionDate) {
+        summaryCards.push(['Prochain CT', exportData.nextInspectionDate]);
+      }
+      const summaryHtml = summaryCards.map(([label, value]) =>
+        `<div class="kpi"><span class="kpi-label">${escapeHtml(label)}</span><span class="kpi-value">${escapeHtml(value)}</span></div>`
+      ).join('');
+
+      return `<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Carnet d’entretien — ${escapeHtml(exportData.vehicleName)}</title>
+  <style>
+    :root { --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --muted: #64748b; --border: #e2e8f0; --accent: #2563eb; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; padding: 24px 16px; }
+    .page { max-width: 920px; margin: 0 auto; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 24px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05); }
+    .header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 16px; border-bottom: 2px solid var(--border); }
+    .header h1 { font-size: 1.35rem; line-height: 1.25; }
+    .header p { margin-top: 4px; color: var(--muted); font-size: 0.9rem; }
+    .print-btn { padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--text); font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
+    .print-btn:hover { border-color: var(--accent); background: #eff6ff; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 18px 0 22px; }
+    .kpi { padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: #f8fafc; display: grid; gap: 3px; }
+    .kpi-label { font-size: 0.72rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+    .kpi-value { font-size: 0.98rem; font-weight: 700; color: var(--text); }
+    .section { margin-top: 24px; }
+    .section-title { font-size: 1.05rem; margin-bottom: 10px; color: var(--text); }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 12px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+    th { font-size: 0.78rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; background: #f8fafc; }
+    .col-date { width: 110px; white-space: nowrap; font-weight: 700; }
+    .col-km { width: 120px; white-space: nowrap; }
+    .col-price { width: 110px; white-space: nowrap; text-align: right; font-weight: 700; }
+    .col-target { width: 200px; white-space: nowrap; font-weight: 600; }
+    .col-status { width: 125px; white-space: nowrap; text-align: right; }
+    th.col-price, th.col-status { text-align: right; }
+    .empty-cell { text-align: center; color: var(--muted); padding: 18px 10px; }
+    .tags { display: flex; flex-wrap: wrap; gap: 5px; }
+    .tag { display: inline-block; padding: 3px 9px; border-radius: 14px; border: 1px solid #bfdbfe; background: #dbeafe; color: #1e40af; font-size: 0.8rem; font-weight: 700; }
+    .auto-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--border); background: #f1f5f9; color: var(--muted); font-size: 0.72rem; font-weight: 600; vertical-align: middle; }
+    .status-badge { display: inline-block; padding: 3px 9px; border-radius: 14px; font-size: 0.78rem; font-weight: 700; }
+    .status-badge.overdue { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+    .status-badge.soon { background: #ffedd5; color: #9a3412; border: 1px solid #fed7aa; }
+    .status-badge.ok { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+    .status-badge.unknown { background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
+    .item-title { font-weight: 700; }
+    .notes { margin-top: 6px; font-size: 0.9rem; color: var(--text); }
+    .meta { margin-top: 3px; font-size: 0.82rem; color: var(--muted); }
+    .links a { color: var(--accent); text-decoration: none; font-weight: 600; }
+    .links a:hover { text-decoration: underline; }
+    .footer { margin-top: 22px; color: var(--muted); font-size: 0.8rem; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+    @media (max-width: 640px) {
+      body { padding: 10px; }
+      .page { padding: 16px; }
+      thead { display: none; }
+      table, tbody, tr, td { display: block; width: 100%; }
+      tr { padding: 12px 0; border-bottom: 1px solid var(--border); }
+      td { padding: 4px 0; border: 0; text-align: left !important; width: auto !important; white-space: normal !important; }
+      td::before { content: attr(data-label) " : "; font-weight: 600; color: var(--muted); font-size: 0.8rem; }
+      td.col-details::before { display: block; margin-bottom: 4px; }
+    }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .page { border: 0; box-shadow: none; padding: 0; max-width: none; }
+      .print-btn { display: none; }
+      tr { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="header">
+      <div>
+        <h1>Carnet d’entretien — ${escapeHtml(exportData.vehicleName)}</h1>
+        <p>Historique et interventions à venir · Exporté le ${escapeHtml(exportData.exportDate)}</p>
+      </div>
+      <button class="print-btn" type="button" onclick="window.print()">🖨 Imprimer / PDF</button>
+    </header>
+    <section class="kpis" aria-label="Synthèse">${summaryHtml}</section>
+    <section>
+      <h2 class="section-title">Interventions effectuées (${exportData.count})</h2>
+      <table>
+        <thead>
+          <tr>
+            <th class="col-date">Date</th>
+            <th class="col-km">Kilométrage</th>
+            <th>Interventions & détails</th>
+            <th class="col-price">Montant</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows}
+        </tbody>
+      </table>
+    </section>
+    ${upcomingSection}
+    <footer class="footer">
+      <span>Document généré depuis CarLogBook — Interventions effectuées et à venir.</span>
+      ${exportData.hasMissingPrices ? '<span>* Total partiel : certains montants ne sont pas renseignés.</span>' : ''}
+    </footer>
+  </main>
+</body>
+</html>`;
+    }
+
+    function exportInterventions(format) {
+      const exportData = collectInterventionsExportData();
+      if (!exportData.count && !exportData.upcomingCount) {
+        showToast('Aucune intervention à exporter');
+        return;
+      }
+      const isHtml = format === 'html';
+      const content = isHtml
+        ? buildInterventionsHtmlExport(exportData)
+        : buildInterventionsTextExport(exportData);
+      const mimeType = isHtml ? 'text/html;charset=utf-8' : 'text/plain;charset=utf-8';
+      const extension = isHtml ? 'html' : 'txt';
+      const fileName = `interventions-${slugifyFileName(exportData.vehicleName)}-${exportData.exportIsoDate}.${extension}`;
+      const url = URL.createObjectURL(new Blob([content], { type: mimeType }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      closeActionModal('exportInterventionsModal');
+      showToast(isHtml ? '✓ Carnet HTML téléchargé' : '✓ Export texte (.txt) téléchargé');
     }
 
     function importBackup(event) {
